@@ -118,6 +118,19 @@ function Get-SigDiffPercent([byte[]]$a, [byte[]]$b) {
     return ($sum / (256.0 * 255.0)) * 100.0
 }
 
+function Start-AutoSession {
+    if ($script:CapturedFiles.Count -ge [int]$numMax.Value) {
+        $script:CapturedFiles.Clear()
+        $script:LastSig = $null
+        $txtSession.Text = "GameRef_" + (Get-Date -Format "MMdd_HHmmss")
+    }
+    $script:IsRunning = $true
+    Ensure-SessionDir | Out-Null
+    $script:LastCheckTime = [DateTime]::MinValue
+    if ($chkHideRec.Checked) { Set-OverlayHidden $true }
+    Update-UI
+}
+
 function Update-UI {
     $max = [int]$numMax.Value
     $cnt = $script:CapturedFiles.Count
@@ -268,9 +281,9 @@ function Add-NumField($lblText, $x, $y, $min, $max, $val) {
     return $n
 }
 
-$numInterval = Add-NumField "Sec:"  14  74  1  60  4
-$numDiff     = Add-NumField "Diff%:" 118 74  1  80 12
-$numMax      = Add-NumField "Max:"  224 74  1  32  8
+$numInterval = Add-NumField "Sec:"  14  74  1  60  5
+$numDiff     = Add-NumField "Diff%:" 118 74  1  80 15
+$numMax      = Add-NumField "Max:"  224 74  1 500 50
 
 $lblCount = New-Object System.Windows.Forms.Label
 $lblCount.Location = New-Object System.Drawing.Point(14, 106)
@@ -285,15 +298,13 @@ $btnToggle.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
 $btnToggle.FlatAppearance.BorderSize = 0
 $btnToggle.Font = New-Object System.Drawing.Font("Segoe UI", 9.5, [System.Drawing.FontStyle]::Bold)
 $btnToggle.Add_Click({
-    $script:IsRunning = -not $script:IsRunning
-    if ($script:IsRunning) {
-        Ensure-SessionDir | Out-Null
-        $script:LastCheckTime = [DateTime]::MinValue
-        if ($chkHideRec.Checked) { Set-OverlayHidden $true }
+    if (-not $script:IsRunning) {
+        Start-AutoSession
     } else {
+        $script:IsRunning = $false
         Set-OverlayHidden $false
+        Update-UI
     }
-    Update-UI
 })
 $form.Controls.Add($btnToggle)
 
@@ -356,16 +367,14 @@ $timer.Add_Tick({
     $f    = ([GRCKeyHelper]::GetAsyncKeyState($VK_F)    -band 0x8000) -ne 0
 
     if ($ctrl -and $alt -and $r -and -not $script:PrevR) {
-        $script:IsRunning = -not $script:IsRunning
-        if ($script:IsRunning) {
-            Ensure-SessionDir | Out-Null
-            $script:LastCheckTime = [DateTime]::MinValue
-            if ($chkHideRec.Checked) { Set-OverlayHidden $true }
+        if (-not $script:IsRunning) {
+            Start-AutoSession
         } else {
+            $script:IsRunning = $false
             Set-OverlayHidden $false
+            Update-UI
         }
         if ($chkSound.Checked) { [console]::Beep(660, 40) }
-        Update-UI
     }
     if ($ctrl -and $alt -and $s -and -not $script:PrevS) {
         $bmp = Capture-ScreenBitmap
@@ -383,9 +392,9 @@ $timer.Add_Tick({
 
     if ($script:IsRunning) {
         if ($script:CapturedFiles.Count -ge [int]$numMax.Value) {
+            # Build sheet silently without interrupting fullscreen game focus
             $script:IsRunning = $false
-            Set-OverlayHidden $false
-            Build-ContactSheet -openFolder $true
+            Build-ContactSheet -openFolder $false
             Update-UI
             return
         }
