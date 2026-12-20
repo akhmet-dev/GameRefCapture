@@ -61,10 +61,23 @@ function Ensure-SessionDir {
     return $script:SessionDir
 }
 
+function Set-OverlayHidden([bool]$hidden) {
+    if ($hidden) {
+        $form.Opacity = 0.0
+        $form.ShowInTaskbar = $false
+        $form.Enabled = $false
+    } else {
+        $form.Opacity = 1.0
+        $form.ShowInTaskbar = $true
+        $form.Enabled = $true
+        $form.Activate()
+    }
+}
+
 function Capture-ScreenBitmap {
-    $wasVis = $form.Visible
+    $wasVis = ($form.Opacity -gt 0.0)
     if ($wasVis) {
-        $form.Hide()
+        Set-OverlayHidden $true
         [System.Windows.Forms.Application]::DoEvents()
         Start-Sleep -Milliseconds 60
     }
@@ -74,7 +87,7 @@ function Capture-ScreenBitmap {
     $gfx.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
     $gfx.Dispose()
     if ($wasVis -and -not ($chkHideRec.Checked -and $script:IsRunning)) {
-        $form.Show()
+        Set-OverlayHidden $false
     }
     return $bmp
 }
@@ -276,9 +289,9 @@ $btnToggle.Add_Click({
     if ($script:IsRunning) {
         Ensure-SessionDir | Out-Null
         $script:LastCheckTime = [DateTime]::MinValue
-        if ($chkHideRec.Checked) { $form.Hide() }
+        if ($chkHideRec.Checked) { Set-OverlayHidden $true }
     } else {
-        $form.Show()
+        Set-OverlayHidden $false
     }
     Update-UI
 })
@@ -347,9 +360,9 @@ $timer.Add_Tick({
         if ($script:IsRunning) {
             Ensure-SessionDir | Out-Null
             $script:LastCheckTime = [DateTime]::MinValue
-            if ($chkHideRec.Checked) { $form.Hide() }
+            if ($chkHideRec.Checked) { Set-OverlayHidden $true }
         } else {
-            $form.Show()
+            Set-OverlayHidden $false
         }
         if ($chkSound.Checked) { [console]::Beep(660, 40) }
         Update-UI
@@ -362,7 +375,7 @@ $timer.Add_Tick({
     }
     if ($ctrl -and $alt -and $f -and -not $script:PrevF) {
         $script:IsRunning = $false
-        $form.Show()
+        Set-OverlayHidden $false
         Build-ContactSheet -openFolder $true
         Update-UI
     }
@@ -371,7 +384,7 @@ $timer.Add_Tick({
     if ($script:IsRunning) {
         if ($script:CapturedFiles.Count -ge [int]$numMax.Value) {
             $script:IsRunning = $false
-            $form.Show()
+            Set-OverlayHidden $false
             Build-ContactSheet -openFolder $true
             Update-UI
             return
@@ -394,7 +407,8 @@ $timer.Add_Tick({
     }
 })
 
+$form.Add_Shown({ $form.Activate() })
 Update-UI
 $timer.Start()
-[void]$form.ShowDialog()
+[System.Windows.Forms.Application]::Run($form)
 $timer.Stop()
