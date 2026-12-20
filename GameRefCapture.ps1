@@ -62,11 +62,20 @@ function Ensure-SessionDir {
 }
 
 function Capture-ScreenBitmap {
+    $wasVis = $form.Visible
+    if ($wasVis) {
+        $form.Hide()
+        [System.Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 60
+    }
     $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
     $bmp = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
     $gfx = [System.Drawing.Graphics]::FromImage($bmp)
     $gfx.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
     $gfx.Dispose()
+    if ($wasVis -and -not ($chkHideRec.Checked -and $script:IsRunning)) {
+        $form.Show()
+    }
     return $bmp
 }
 
@@ -119,7 +128,7 @@ function Save-Shot([string]$prefix, [System.Drawing.Bitmap]$bmp) {
     $file = Join-Path $dir ("{0}_{1:D2}_{2}.png" -f $prefix, $idx, (Get-Date -Format "HHmmss"))
     $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
     $script:CapturedFiles.Add($file) | Out-Null
-    [console]::Beep(880, 55)
+    if ($chkSound.Checked) { [console]::Beep(780, 35) }
     Update-UI
 }
 
@@ -191,7 +200,7 @@ function Build-ContactSheet([bool]$openFolder = $false) {
 # Build Compact Always-On-Top Dark Mini-GUI
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "GameRefCapture"
-$form.Size = New-Object System.Drawing.Size(340, 268)
+$form.Size = New-Object System.Drawing.Size(340, 294)
 $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedToolWindow
 $form.TopMost = $true
 $form.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
@@ -267,6 +276,9 @@ $btnToggle.Add_Click({
     if ($script:IsRunning) {
         Ensure-SessionDir | Out-Null
         $script:LastCheckTime = [DateTime]::MinValue
+        if ($chkHideRec.Checked) { $form.Hide() }
+    } else {
+        $form.Show()
     }
     Update-UI
 })
@@ -304,6 +316,22 @@ $btnFolder = Add-SmallBtn "Open Folder" 220 176 92 ([System.Drawing.Color]::From
     Start-Process explorer.exe -ArgumentList "`"$dir`""
 }
 
+$chkHideRec = New-Object System.Windows.Forms.CheckBox
+$chkHideRec.Location = New-Object System.Drawing.Point(14, 214)
+$chkHideRec.Size = New-Object System.Drawing.Size(165, 22)
+$chkHideRec.Text = "Hide window while REC"
+$chkHideRec.Checked = $true
+$chkHideRec.ForeColor = [System.Drawing.Color]::FromArgb(190, 200, 215)
+$form.Controls.Add($chkHideRec)
+
+$chkSound = New-Object System.Windows.Forms.CheckBox
+$chkSound.Location = New-Object System.Drawing.Point(190, 214)
+$chkSound.Size = New-Object System.Drawing.Size(120, 22)
+$chkSound.Text = "Soft beep"
+$chkSound.Checked = $false
+$chkSound.ForeColor = [System.Drawing.Color]::FromArgb(190, 200, 215)
+$form.Controls.Add($chkSound)
+
 # Timer loop (100 ms): polls safe global hotkeys & runs smart auto-capture when active
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 100
@@ -316,8 +344,14 @@ $timer.Add_Tick({
 
     if ($ctrl -and $alt -and $r -and -not $script:PrevR) {
         $script:IsRunning = -not $script:IsRunning
-        if ($script:IsRunning) { Ensure-SessionDir | Out-Null; $script:LastCheckTime = [DateTime]::MinValue }
-        [console]::Beep(660, 45)
+        if ($script:IsRunning) {
+            Ensure-SessionDir | Out-Null
+            $script:LastCheckTime = [DateTime]::MinValue
+            if ($chkHideRec.Checked) { $form.Hide() }
+        } else {
+            $form.Show()
+        }
+        if ($chkSound.Checked) { [console]::Beep(660, 40) }
         Update-UI
     }
     if ($ctrl -and $alt -and $s -and -not $script:PrevS) {
@@ -328,6 +362,7 @@ $timer.Add_Tick({
     }
     if ($ctrl -and $alt -and $f -and -not $script:PrevF) {
         $script:IsRunning = $false
+        $form.Show()
         Build-ContactSheet -openFolder $true
         Update-UI
     }
@@ -336,6 +371,7 @@ $timer.Add_Tick({
     if ($script:IsRunning) {
         if ($script:CapturedFiles.Count -ge [int]$numMax.Value) {
             $script:IsRunning = $false
+            $form.Show()
             Build-ContactSheet -openFolder $true
             Update-UI
             return
